@@ -1,7 +1,10 @@
 import { RULES, rupees, campusBill, campusUnitPrice, directUnitPrice, directCartTotal, messEarning } from './pricing.js';
 
 /* ============ data source: live backend if present, else saved demo data ============ */
-const S = { mode: 'demo', data: null, cart: [], delivery: 'run', pay: 'upi', orders: [], voted: null, vegOnly: false, room: false, exam: false, runAt: null, suggested: [] };
+const HOSTELS = Array.from({ length: 18 }, (_, i) => 'H' + (i + 1));
+const CLUSTERS = [['H13', 'H17', 'H18'], ['H15', 'H16'], ['H11', 'H12'], ['H1', 'H2'], ['H5', 'H6', 'H7', 'H8']];
+const clusterOf = h => (CLUSTERS.find(c => c.includes(h)) || [h]).join('/');
+const S = { hostel: 'H17', mode: 'demo', data: null, cart: [], delivery: 'run', pay: 'upi', orders: [], voted: null, vegOnly: false, room: false, exam: false, runAt: null, suggested: [] };
 const $app = document.getElementById('app');
 const LS = 'nm_proto_v1';
 
@@ -25,21 +28,22 @@ async function boot() {
   } catch (e) { S.liveError = 'Could not reach the local server'; }
   S.loadingLive = false; render();
 }
-const save = () => { try { const { cart, delivery, pay, orders, voted, showMcp, tourDone, vegOnly, room, exam, runAt, suggested } = S; localStorage.setItem(LS, JSON.stringify({ cart, delivery, pay, orders, voted, showMcp, tourDone, vegOnly, room, exam, runAt, suggested })); } catch (e) {} };
+const save = () => { try { const { cart, delivery, pay, orders, voted, showMcp, tourDone, vegOnly, exam, runAt, suggested, hostel, noteText, sortAsc } = S; localStorage.setItem(LS, JSON.stringify({ cart, delivery, pay, orders, voted, showMcp, tourDone, vegOnly, exam, runAt, suggested, hostel, noteText, sortAsc })); } catch (e) {} };
 
 /* ============ clock and mess runs ============ */
 // Runs leave every 30 min from 11:30 PM until the mess closes (3 AM, or 4 AM in exam week).
 // Outside night hours the prototype uses a demo clock of 11:08 PM so the countdown makes sense.
-const fmtT = t => { t = ((t % 1440) + 1440) % 1440; const h = Math.floor(t / 60), m = t % 60; return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
+const fmtT = t => { t = ((t % 1440) + 1440) % 1440; const h = Math.floor(t / 60), m = t % 60; return `${h % 12 || 12}:${String(m).padStart(2, '0')}\u00a0${h < 12 ? 'AM' : 'PM'}`; };
 function clockNow() { const d = new Date(); let m = d.getHours() * 60 + d.getMinutes(); if (m < 300) m += 1440; return m >= 1320 && m <= 1680 ? { m, demo: false } : { m: 23 * 60 + 8, demo: true }; }
 function runList() { const c = clockNow(), end = (S.exam ? 28 : 27) * 60, out = []; for (let t = 23 * 60 + 30; t <= end; t += 30) if (t - 15 > c.m) out.push(t); return out; }
 function syncRun() {
   const L = runList(); if (!L.includes(S.runAt)) S.runAt = L[0] ?? null;
   S.data.nightMess.nextRun = S.runAt != null ? fmtT(S.runAt) : '11:30 PM tomorrow';
-  S.data.nightMess.close = S.exam ? '4:00 AM' : '3:00 AM';
+  S.data.nightMess.close = S.exam ? '4:00\u00a0AM' : '3:00\u00a0AM';
+  S.data.campus.hostel = S.hostel || 'H17';
 }
 const vegOk = x => !S.vegOnly || x.veg === true;
-const lateOk = x => { const m = String(x.openTill || '').match(/(\d+):(\d+)\s*AM/); return !!m && +m[1] % 12 >= 1 && +m[1] % 12 <= 5; };
+const lateOk = x => { const m = String(x.openTill || '').match(/(\d+):(\d+)[\s\u00a0]*AM/); return !!m && +m[1] % 12 >= 1 && +m[1] % 12 <= 5; };
 function messMonth() { const now = new Date(); const os = S.orders.filter(o => o.pay === 'messbill' && new Date(o.at).getMonth() === now.getMonth()); return { n: os.length, sum: os.reduce((s, o) => s + o.total, 0) }; }
 
 /* ============ helpers ============ */
@@ -95,7 +99,7 @@ function top(opts = {}) {
   const pill = `<button class="mode-pill ${S.mode}" data-sheet="mcp" title="${S.mode === 'live' ? 'Live data from Swiggy MCP' : S.data.source === 'sample' ? 'Demo with sample data' : 'Demo with saved Swiggy MCP data'}">${S.mode === 'live' ? (S.data.source === 'swiggy-mcp' ? 'Live' : 'Live · setup') : S.data.source === 'sample' ? 'Sample' : 'Demo'}</button>`;
   if (opts.title !== undefined) return `<header class="top"><a class="back" href="${opts.back || '#/'}" aria-label="Back">${svg.back}</a><div class="title">${opts.sub ? `<small class="pre">${opts.title}</small><span class="sub">${svg.homeS}<b>${S.data.campus.hostel}</b> | ${esc(S.data.campus.address || S.data.campus.name)}</span>` : opts.title}</div>${pill}</header>`;
   const nm = S.data.nightMess;
-  return `<header class="top"><div class="loc"><b>${svg.pin}${S.data.campus.hostel}, ${S.data.campus.name}</b><small>Night mess open ${nm.open}–${nm.close} · next run ${nm.nextRun}</small></div>${pill}<div class="avatar">A</div></header>`;
+  return `<header class="top"><div class="loc" data-sheet="hostel" role="button" tabindex="0"><b>${svg.pin}${S.data.campus.hostel}, ${S.data.campus.name} ${svg.chev}</b><small>Night mess open ${nm.open}–${nm.close} · next run ${nm.nextRun}</small></div>${pill}<div class="avatar">A</div></header>`;
 }
 function nav(active) {
   const n = S.orders.filter(o => o.stage < o.steps.length - 1).length;
@@ -111,12 +115,12 @@ function cartBar() {
 const icn = (name, sz = 44, cls = '') => `<img class="icn ${cls}" src="img/icons/${name}.png" width="${sz}" height="${sz}" alt="">`;
 const photo = id => `<img class="photo" src="img/${id}.jpg" alt="" loading="lazy" onerror="this.remove()">`;
 function thumb(d, h = 120, size = 84) {
-  const bg = TINT[d.cuisine] || TINT.mess;
+  const bg = '#F6F3EF';
   return `<div class="thumb" style="background:${bg};height:${h}px">${ic(d.icon ?? 22, size)}${d.image ? `<img class="photo" src="${esc(d.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="if(!this.dataset.f){this.dataset.f=1;this.src='img/${d.id}.jpg'}else{this.remove()}">` : photo(d.id)}${d.restaurant ? `<span class="src badge">via Swiggy</span>` : ''}</div>`;
 }
 function priceLine(d) {
   const now = campusUnitPrice(d), dir = directUnitPrice(d);
-  return `<div class="price"><span class="now">${rupees(now)}</span><span class="ctx">on the mess run</span></div><div class="dl" title="${d.directIsReal ? 'Real Swiggy bill for this dish delivered alone' : 'Estimated bill for this dish delivered alone'}">${d.directIsReal ? '' : '≈'}${rupees(dir)} if delivered to you</div>`;
+  return `<div class="price"><span class="now">${rupees(now)}</span><span class="ctx">on the mess run</span></div><div class="dl" title="${d.directIsReal ? 'Real Swiggy bill for this dish delivered alone' : 'Estimated bill for this dish delivered alone'}">${d.directIsReal ? '' : '≈'}${rupees(dir)} with normal delivery</div>`;
 }
 function addBtn(kind, id) {
   const q = qtyOf(id);
@@ -129,7 +133,7 @@ function dishRow(d, kind = 'swiggy') {
   return `<div class="dish" data-name="${esc((d.name + ' ' + (d.restaurant || '') + ' ' + (d.cuisine || d.cat || '')).toLowerCase())}"><div class="info">${vn(d.veg)}${isMess ? ' <span class="badge blue">Night mess</span>' : ''}
       ${isMess ? '' : restHead(d)}<b>${esc(d.name)}</b>
       ${isMess ? `<div class="price"><span class="now">${rupees(d.price)}</span></div><div class="rest">Night mess · ${esc(d.cat || '')}</div>`
-        : `${priceLine(d)}<div class="rest">${esc(d.area ? d.area : d.cuisine)}${d.km != null ? ` · ${d.km} km` : ''}${d.eta ? ` · ${esc(String(d.eta).toLowerCase())} if delivered` : ''}</div><div class="note">${d.bestseller ? `<span class="slot hot">★ ${esc(d.rating || '')} Bestseller</span>` : ''}${d.openTill ? `<span class="slot">Open till ${esc(d.openTill)}</span>` : ''}${(d.slots || []).includes('lunch') ? '<span class="slot">☀️ Lunch</span>' : ''}</div>`}
+        : `${priceLine(d)}<div class="rest">${esc(d.area ? d.area : d.cuisine)}${d.km != null ? ` · ${d.km} km` : ''}${d.bestseller ? ' · <span class="best">★ Bestseller</span>' : ''}</div><div class="note">${S.f?.late && d.openTill ? `<span class="slot">Open till ${esc(d.openTill)}</span>` : ''}</div>`}
     </div><div class="pic">${thumb(isMess ? { ...d, cuisine: 'mess' } : d, 112, 78)}${addBtn(kind, d.id)}</div></div>`;
 }
 function wire() {
@@ -138,7 +142,7 @@ function wire() {
   $app.querySelectorAll('[data-dec]').forEach(b => b.onclick = e => { e.preventDefault(); changeQty(b.dataset.dec, -1); });
 }
 const mcpTag = (...tools) => S.showMcp ? `<div class="mcpline">${tools.map(t => `<span class="mcp">⚡ ${t}</span>`).join('')}</div>` : '';
-const foot = () => `<div class="foot">Prototype for Swiggy's Food for Thought 2.0 by an IIM Lucknow team. Not a Swiggy product.${S.data.source === 'sample' && S.mode === 'demo' ? '<br>Dishes and prices shown are sample data.' : S.data.capturedAt ? `<br>Swiggy data captured ${new Date(S.data.capturedAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}.` : ''} Icons: Snehal Patil.</div>`;
+const foot = () => `<div class="foot">A student initiative by an IIM Lucknow team for Swiggy's Food for Thought 2.0. Not a Swiggy product.${S.data.source === 'sample' && S.mode === 'demo' ? '<br>Dishes and prices shown are sample data.' : S.data.capturedAt ? `<br>Swiggy data captured ${new Date(S.data.capturedAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}.` : ''} Icons: Snehal Patil.</div>`;
 
 /* ============ live-mode status (only shown when the local server is running) ============ */
 function liveStatus() {
@@ -156,7 +160,7 @@ function liveStatus() {
 
 /* ============ screens ============ */
 // order cut-off: 15 minutes before the run
-function cutoff(run) { const m = run.match(/(\d+):(\d+)\s*(AM|PM)/); if (!m) return 'the cut-off'; let t = (+m[1] % 12) * 60 + +m[2] + (m[3] === 'PM' ? 720 : 0) - 15; t = (t + 1440) % 1440; const h = Math.floor(t / 60), mm = t % 60; return `${h % 12 || 12}:${String(mm).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; }
+function cutoff(run) { const m = run.match(/(\d+):(\d+)[\s\u00a0]*(AM|PM)/); if (!m) return 'the cut-off'; let t = (+m[1] % 12) * 60 + +m[2] + (m[3] === 'PM' ? 720 : 0) - 15; t = (t + 1440) % 1440; const h = Math.floor(t / 60), mm = t % 60; return `${h % 12 || 12}:${String(mm).padStart(2, '0')}\u00a0${h < 12 ? 'AM' : 'PM'}`; }
 function home() {
   const d = S.data, nm = d.nightMess;
   const cheapest = Math.min(...d.swiggyDishes.filter(x => x.slots.includes('night')).map(campusUnitPrice));
@@ -165,19 +169,19 @@ function home() {
   const tonight = d.swiggyDishes.filter(x => x.slots.includes('night') && vegOk(x));
   const lunch = d.swiggyDishes.filter(x => x.slots.includes('lunch') && vegOk(x));
   const c = clockNow(), L = runList();
-  const cd = L.length ? `<a class="cd" href="#/menu?tab=night"><span class="cd-n">${L[0] - 15 - c.m}<small>min</small></span><span><b>left to make the ${fmtT(L[0])} run</b><small>${L.length > 1 ? `Later runs: ${L.slice(1, 4).map(fmtT).join(', ')}${L.length > 4 ? '…' : ''}` : 'Last run tonight'}${c.demo ? ` · demo time ${fmtT(c.m)}` : ''}</small></span><b class="cd-go">Order ›</b></a>`
+  const cd = L.length ? `<a class="cd" href="#/menu?tab=night"><span class="cd-n">${L[0] - 15 - c.m}<small>MIN</small></span><span class="cd-t"><small>left to order for the</small><b class="nw">${fmtT(L[0])} run</b>${c.demo ? `<small>demo time ${fmtT(c.m)}</small>` : ''}</span><span class="cd-go">ORDER NOW</span></a>`
     : `<div class="cd"><span><b>The last run has left</b><small>The night mess counter is open till ${nm.close}.</small></span></div>`;
   return `${top()}<main class="screen">
     ${liveStatus()}
-    ${S.tourDone ? '' : `<div class="tour"><b>👋 Prototype tour</b><ol><li>Tap <b>I can wait ~30 min</b></li><li>Add a dish, then <b>View cart</b></li><li>Keep <b>Night mess run</b>, pick a run time and pay</li></ol><button data-tour>Got it</button></div>`}
-    <div class="searchbar"><a href="#/menu?tab=night&focus=1">${svg.search}<span>Search for '${esc(['thepla', 'biryani', 'masala dosa', 'waffle'][new Date().getMinutes() % 4])}'</span></a><button class="vegsw ${S.vegOnly ? 'on' : ''}" data-veg aria-pressed="${S.vegOnly}"><small>VEG</small><i></i></button></div>
+    ${S.tourDone ? '' : `<div class="tour"><b>👋 Quick tour</b><ol><li>Tap <b>I can wait ~30 min</b></li><li>Add a dish, then <b>View cart</b></li><li>Keep <b>Night mess run</b>, pick a run time and pay</li></ol><button data-tour>Got it</button></div>`}
+    <div class="searchbar"><a href="#/menu?tab=night&focus=1">${svg.search}<span>Search for '${esc(['thepla', 'biryani', 'masala dosa', 'waffle'][new Date().getMinutes() % 4])}'</span></a><button class="vegsw ${S.vegOnly ? 'on' : ''}" data-veg aria-pressed="${S.vegOnly}" aria-label="Veg only"><small>${S.vegOnly ? 'VEG ONLY' : 'ALL FOOD'}</small><i></i></button></div>
     ${S.exam ? `<div class="banner info">📚<span><b>Exam week:</b> mess runs continue till 4 AM.</span></div>` : ''}
-    <div class="hero"><div class="k">NIGHT MESS × SWIGGY · STUDENT PROTOTYPE</div><h2>Swiggy food, delivered by your night mess</h2><p>No delivery fee. Pay with your mess bill. <a class="why" href="#" data-sheet="why">Why it's cheaper</a></p><span class="art">${icn('ic-night-mess', 78)}</span></div>
+    <div class="hero"><div class="k">NIGHT MESS × SWIGGY · A STUDENT INITIATIVE</div><h2>Swiggy food, delivered by your night mess</h2><p>No delivery fee. Pay with your mess bill. <a class="why" href="#" data-sheet="why">Why it's cheaper</a></p><span class="art">${icn('ic-night-mess', 78)}</span></div>
     ${cd}
     <section class="sec how"><h3>How it works</h3><div class="steps3">
-      <div>${icn('ic-order-by', 64)}<b>Order by ${cutoff(nm.nextRun)}</b><small>for the ${nm.nextRun} run</small></div><i>›</i>
-      <div>${icn('ic-rider-to-mess', 64)}<b>Rider drops all orders at the mess</b><small>one Swiggy trip</small></div><i>›</i>
-      <div>${icn('ic-staff-to-hostel', 64)}<b>Mess staff bring it to ${d.campus.hostel}</b><small>no delivery fee</small></div></div></section>
+      <div>${icn('ic-order-by', 64)}<b>Order by<br><span class="nw">${cutoff(nm.nextRun)}</span></b></div><i>›</i>
+      <div>${icn('ic-rider-to-mess', 64)}<b>One rider drops all orders at the mess</b></div><i>›</i>
+      <div>${icn('ic-staff-to-hostel', 64)}<b>Mess staff bring it to ${d.campus.hostel}</b></div></div></section>
     <section class="sec"><h3>How soon do you need it?</h3>${mcpTag('food.get_addresses', 'food.search_menu', 'instamart.search_products')}
       <div class="router">
         <a class="route best big" href="#/menu?tab=night"><span class="tile" style="background:#E9F8F1">${icn('ic-staff-to-hostel', 56)}</span><span class="body"><b>I can wait ~30 min <span class="badge green">Cheapest</span></b><small>Night mess run · ${nm.nextRun} to ${d.campus.hostel}</small></span><span class="meta"><b>from ${rupees(cheapest)}</b><small>no delivery fee</small></span></a>
@@ -188,13 +192,13 @@ function home() {
       </div></section>
     <section class="sec"><h3>What's on your mind?</h3><div class="mind">${[['Biryani', 21, 'biryani'], ['Thepla', 24, 'thepla'], ['Dosa', 36, 'dosa'], ['Noodles', 18, 'noodles'], ['Paratha', 2, 'paratha'], ['Waffles', 16, 'waffle'], ['Shakes', 7, 'shake']].map(([l, i, q]) => `<a href="#/menu?tab=${q === 'paratha' || q === 'shake' ? 'mess' : 'night'}&q=${q}"><span class="circle">${ic(i, 46)}${photo({ biryani: 'sw1', thepla: 'sw2', dosa: 'sw3', noodles: 'sw7', paratha: 'nm1', waffle: 'sw6', shake: 'nm8' }[q])}</span>${l}</a>`).join('')}</div></section>
     <div class="divider"></div>
-    <section class="sec"><h3>Tonight on the campus menu<small>Swiggy dishes served through the night mess</small></h3>${mcpTag('food.search_menu', 'food.get_food_cart (real bill)')}
+    <section class="sec"><h3>Tonight on the campus menu</h3>${mcpTag('food.search_menu', 'food.get_food_cart (real bill)')}
       <div class="hscroll">${tonight.map(x => `<div class="mini"><a href="#/menu?tab=night&q=${encodeURIComponent(x.name.split(' ')[0].toLowerCase())}">${thumb(x)}</a><div class="mini-add">${addBtn('swiggy', x.id)}</div><small class="mrest">${esc(x.restaurant)}</small><b>${esc(x.name)}</b>${priceLine(x)}</div>`).join('')}</div></section>
-    ${d.rescue.length ? `<a class="banner green" href="#/rescue" style="margin-top:6px">${icn('ic-rescue-shelf', 40)}<span><b>${d.rescue.length} orders up for rescue near ${d.campus.hostel}</b><br>Sealed, up to ${Math.max(...d.rescue.map(r => r.discountPct))}% off. Gone in minutes.</span></a>` : ''}
+    ${d.rescue.length ? `<a class="banner green" href="#/rescue" style="margin-top:6px">${icn('ic-rescue-shelf', 40)}<span><b>${d.rescue.length} sealed orders up for rescue</b><br>Up to ${Math.max(...d.rescue.map(r => r.discountPct))}% off</span></a>` : ''}
     <section class="sec"><h3 class="withicn">${icn('ic-lunch-preorder', 36)}<span>Lunch tomorrow at the mess<small>Pre-order by 10 AM · collect at the lunch counter</small></span></h3>
       <div class="hscroll">${lunch.map(x => `<a class="mini" href="#/menu?tab=lunch">${thumb(x)}<small class="mrest">${esc(x.restaurant)}</small><b>${esc(x.name)}</b>${priceLine(x)}</a>`).join('')}</div></section>
     <div class="divider"></div>
-    <section class="sec"><h3>Campus Legends<small>What IIML keeps ordering</small></h3>
+    <section class="sec"><h3>Campus Legends</h3>
       ${d.legends.map(l => { const x = dish(l.dishId); return x && vegOk(x) ? dishRow(x).replace('<div class="note">', `<div class="why-l">“${esc(l.why)}”</div><div class="note">`) : ''; }).join('')}</section>
     <div class="divider"></div>
     <section class="sec"><a class="card" href="#/vote" style="display:flex;gap:12px;align-items:center"><span style="flex:none">${icn('ic-vote-dish', 48)}</span><span style="flex:1"><b style="font-weight:800">Vote next week's dish</b><br><small style="color:var(--mute)">Top 2 join the campus menu on Monday</small></span><b style="color:var(--orange)">Vote ›</b></a></section>
@@ -204,25 +208,27 @@ function home() {
 function menu() {
   const { q } = route(); const tab = q.get('tab') || 'night'; const d = S.data; const f = S.f || (S.f = {});
   const tabs = [['night', 'Tonight'], ['lunch', 'Lunch pre-order'], ['mess', 'Night mess menu'], ['direct', 'Direct delivery']];
+  const unit = x => x.restaurant ? campusUnitPrice(x) : x.price;
+  const order = list => S.sortAsc ? [...list].sort((a, b) => unit(a) - unit(b)) : list;
   const keep = x => vegOk(x) && (!f.non || x.veg !== true) && (!f.under || (x.restaurant ? campusUnitPrice(x) : x.price) < 150) && (!f.late || !x.restaurant || lateOk(x));
   const empty = list => list.length ? list : [];
   let body = '';
-  if (tab === 'night') body = `<section class="sec">${empty(d.swiggyDishes.filter(x => x.slots.includes('night') && keep(x))).map(x => dishRow(x)).join('') || '<div class="empty">No dishes match these filters.</div>'}</section>`;
-  if (tab === 'lunch') body = `<div class="hint">☀️ Order by <b>10 AM</b> · collect at the mess lunch counter</div><section class="sec">${d.swiggyDishes.filter(x => x.slots.includes('lunch') && keep(x)).map(x => dishRow(x)).join('') || '<div class="empty">No dishes match these filters.</div>'}</section>`;
+  if (tab === 'night') body = `<section class="sec">${order(d.swiggyDishes.filter(x => x.slots.includes('night') && keep(x))).map(x => dishRow(x)).join('') || '<div class="empty">No dishes match these filters.</div>'}</section>`;
+  if (tab === 'lunch') body = `<div class="hint">☀️ Order by <b>10 AM</b> · collect at the mess lunch counter</div><section class="sec">${order(d.swiggyDishes.filter(x => x.slots.includes('lunch') && keep(x))).map(x => dishRow(x)).join('') || '<div class="empty">No dishes match these filters.</div>'}</section>`;
   if (tab === 'mess') {
     const cats = ['All', ...new Set(d.nightMess.menu.map(x => x.cat))]; const cat = q.get('cat') || 'All';
     body = `<div class="catrow">${cats.map(c => `<a class="chip ${c === cat ? 'on' : ''}" href="#/menu?tab=mess&cat=${encodeURIComponent(c)}">${esc(c)}</a>`).join('')}</div>
       <div class="hint">🍳 Night mess items at MealPe prices · come on the same run as your Swiggy dishes</div>
-      <section class="sec">${d.nightMess.menu.filter(x => (cat === 'All' || x.cat === cat) && keep(x)).map(x => dishRow(x, 'mess')).join('') || '<div class="empty">No items match these filters.</div>'}</section>`;
+      <section class="sec">${order(d.nightMess.menu.filter(x => (cat === 'All' || x.cat === cat) && keep(x))).map(x => dishRow(x, 'mess')).join('') || '<div class="empty">No items match these filters.</div>'}</section>`;
   }
-  if (tab === 'direct') body = `<div class="hint warn">🛵 Normal Swiggy delivery to the gate in 35–50 min. Cheaper on the mess run.</div><section class="sec">${d.swiggyDishes.filter(keep).map(x => `<div class="dish" data-name="${esc((x.name + ' ' + x.restaurant + ' ' + x.cuisine).toLowerCase())}"><div class="info">${vn(x.veg)}<b>${esc(x.name)}</b><div class="price"><span class="now">${rupees(directUnitPrice(x))}</span><span class="save">or ${rupees(campusUnitPrice(x))} on the mess run</span></div><div class="rest">${esc(x.restaurant)} · 35–50 min</div></div><div class="pic">${thumb(x, 112, 64)}<button class="add" data-direct="${x.id}">ADD</button></div></div>`).join('')}</section>`;
+  if (tab === 'direct') body = `<div class="hint warn">🛵 Normal Swiggy delivery to the gate in 35–50 min. Cheaper on the mess run.</div><section class="sec">${order(d.swiggyDishes.filter(keep)).map(x => `<div class="dish" data-name="${esc((x.name + ' ' + x.restaurant + ' ' + x.cuisine).toLowerCase())}"><div class="info">${vn(x.veg)}<b>${esc(x.name)}</b><div class="price"><span class="now">${rupees(directUnitPrice(x))}</span><span class="save">or ${rupees(campusUnitPrice(x))} on the mess run</span></div><div class="rest">${esc(x.restaurant)} · 35–50 min</div></div><div class="pic">${thumb(x, 112, 64)}<button class="add" data-direct="${x.id}">ADD</button></div></div>`).join('')}</section>`;
   const chip = (k, label, cls = '') => `<button class="fchip ${cls} ${(k === 'veg' ? S.vegOnly : f[k]) ? 'on' : ''}" data-f="${k}">${label}</button>`;
   const hasLate = d.swiggyDishes.some(x => x.openTill);
   return `${top({ title: '' })}<main class="screen">
     <div class="restcard"><div class="rc-top"><div><div class="rc-k">NIGHT MESS × SWIGGY</div><h2>Order through the night mess</h2><small>Next run ${d.nightMess.nextRun} to ${esc(d.campus.hostel)} · order by ${cutoff(d.nightMess.nextRun)}</small></div>${icn('ic-night-mess', 64, 'rc-icn')}</div>
       <div class="rc-strip">Free delivery on every mess run · no minimum order <span class="tag">CAMPUS</span></div></div>
     <div class="msearch">${svg.search}<input id="msearch" placeholder="Search for dishes" value="${esc(q.get('q') || '')}" autocomplete="off"></div>
-    <div class="fchips">${chip('veg', '<span class="vn veg"><i></i></span> Veg')}${chip('non', '<span class="vn non"><i></i></span> Non-veg')}${chip('under', 'Under ₹150')}${hasLate ? chip('late', '🌙 Open after 1 AM') : ''}</div>
+    <div class="fchips"><button class="fchip ${S.sortAsc ? 'on' : ''}" data-sort>₹ Low to high</button>${chip('veg', '<span class="vn veg"><i></i></span> Veg')}${chip('non', '<span class="vn non"><i></i></span> Non-veg')}${chip('under', 'Under ₹150')}${hasLate ? chip('late', '🌙 Open after 1 AM') : ''}</div>
     <div class="tabs">${tabs.map(([k, l]) => `<a class="tab ${k === tab ? 'on' : ''}" href="#/menu?tab=${k}">${l}</a>`).join('')}</div>${body}${foot()}</main>${cartBar()}${nav('menu')}`;
 }
 
@@ -230,7 +236,8 @@ function cart() {
   if (!S.cart.length) return `${top({ title: 'Cart' })}<main class="screen"><div class="empty">${ic(29, 64)}<p>Your cart is empty.</p><a class="cta orange" href="#/">Browse the campus menu</a></div></main>${nav('')}`;
   const im = S.cart[0].kind === 'im', d = S.data;
   const lines = S.cart.map(l => `<div class="line">${l.kind === 'im' ? '' : vn(l.veg)}<span class="nm">${esc(l.name)}${l.rescue ? ' <span class="badge green">Rescue</span>' : ''}<small>${l.kind === 'mess' ? 'Night mess' : l.kind === 'im' ? 'Instamart' : esc((dish(l.dishId || l.id) || {}).restaurant || '')}</small></span><span class="qty"><button data-dec="${l.id}">−</button><span>${l.qty}</span><button data-inc="${l.kind}:${l.id}">+</button></span><b class="amt">${rupees(l.price * l.qty)}</b></div>`).join('');
-  const addMore = `<div class="cart-acts"><a href="${im ? '#/instamart' : '#/menu'}" class="ghostchip">+ Add items</a>${im ? '' : '<button class="ghostchip" data-sheet="note">✎ Cooking requests</button>'}</div>`;
+  const req = [...(S.notes || []), S.noteText].filter(Boolean).join(' · ');
+  const addMore = `${req && !im ? `<div class="reqline">✎ ${esc(req)}</div>` : ''}<div class="cart-acts"><a href="${im ? '#/instamart' : '#/menu'}" class="ghostchip">+ Add items</a>${im ? '' : `<button class="ghostchip" data-sheet="note">✎ ${S.noteText || (S.notes || []).length ? 'Edit cooking request' : 'Cooking requests'}</button>`}</div>`;
   if (im) {
     const sum = S.cart.reduce((s, l) => s + l.price * l.qty, 0), mrp = S.cart.reduce((s, l) => s + (imItem(l.id)?.mrp || l.price) * l.qty, 0);
     const fee = sum >= 99 ? 0 : 25, total = sum + fee;
@@ -254,22 +261,20 @@ function cart() {
   const directTotal = directCartTotal(swLines, dish);
   // "Before" price = each Swiggy dish delivered on its own, plus mess items at their price
   const before = directTotal + b.messFood;
-  const roomFee = S.delivery === 'run' && S.room ? 10 : 0;
-  const total = S.delivery === 'direct' ? directTotal : b.total + roomFee;
+  const total = S.delivery === 'direct' ? directTotal : b.total;
   const saved = S.delivery === 'direct' ? 0 : Math.max(0, Math.round(before - b.total));
   const OI = { run: 'ic-staff-to-hostel', counter: 'ic-counter-pickup', lunch: 'ic-lunch-preorder', direct: 'ic-direct-delivery' };
   const opt = (key, title, sub, time, right, disabled, isNew) => `<button class="dopt ${S.delivery === key ? 'on' : ''} ${disabled ? 'off' : ''}" data-del="${key}" ${disabled ? 'disabled' : ''}><span class="radio"></span>${icn(OI[key], 40, 'oicn')}<span class="t"><b>${title}${isNew ? ' <span class="badge green">NEW</span>' : ''}</b><small>${sub}</small></span><span class="r"><b>${time}</b><small>${right}</small></span></button>`;
   const rows = S.delivery === 'direct'
     ? `<div class="row"><span>Item total</span><span>${rupees(swLines.reduce((s, l) => s + l.price * l.qty, 0))}</span></div><div class="row"><span>Delivery fee, platform fee, GST${S.mode === 'live' ? ' (real Swiggy cart)' : ''}</span><span>${rupees(directTotal - swLines.reduce((s, l) => s + l.price * l.qty, 0))}</span></div>`
-    : `<div class="row"><span>Item total</span><span>${rupees(b.food)}</span></div><div class="row"><span>Delivery fee</span><span><s>${rupees(Math.max(0, before - b.total - 0))}</s> <span class="free">FREE</span></span></div>${b.platform ? `<div class="row"><span>Platform fee</span><span>${rupees(b.platform)}</span></div>` : ''}${b.gst ? `<div class="row"><span>GST on Swiggy dishes</span><span>${rupees(b.gst)}</span></div>` : ''}${roomFee ? `<div class="row"><span>Room delivery (pilot)</span><span>${rupees(roomFee)}</span></div>` : ''}${b.messFood ? `<div class="row mute"><span>Night mess items include GST</span><span></span></div>` : ''}`;
+    : `<div class="row"><span>Item total</span><span>${rupees(b.food)}</span></div><div class="row"><span>Delivery fee</span><span><s>${rupees(Math.max(0, before - b.total - 0))}</s> <span class="free">FREE</span></span></div>${b.platform ? `<div class="row"><span>Platform fee</span><span>${rupees(b.platform)}</span></div>` : ''}${b.gst ? `<div class="row"><span>GST on Swiggy dishes</span><span>${rupees(b.gst)}</span></div>` : ''}${b.messFood ? `<div class="row mute"><span>Night mess items include GST</span><span></span></div>` : ''}`;
   return `${top({ title: 'Night Mess × Swiggy', sub: true, back: '#/menu' })}<main class="screen has-paybar">
     ${saved > 0 ? `<div class="savestrip">✧ <b>${rupees(saved)} saved!</b> No delivery fee and no minimum order</div>` : ''}
     <section class="sec">
     <div class="card">${lines}${addMore}</div>
     <div class="card dtype"><div class="seg"><span class="on">Delivery Type</span><span data-sheet="pay">${S.pay === 'messbill' ? 'Mess bill' : 'UPI'}</span><span data-sheet="note">Instructions</span></div>${mcpTag('food.update_food_cart', 'food.get_food_cart', 'food.place_food_order (bulk, per run)')}
       ${opt('run', 'Night mess run', `Comes with the ${d.nightMess.nextRun} mess run to ${d.campus.hostel}`, '~30 mins', 'FREE', lunchOnly, true)}
-      ${S.delivery === 'run' && !lunchOnly ? `<div class="runpick"><small>Pick a run</small><div>${runList().map(t => `<button class="rchip ${t === S.runAt ? 'on' : ''}" data-run="${t}">${fmtT(t)}</button>`).join('') || '<span class="mute">No runs left tonight</span>'}</div>
-        <label class="roomrow"><input type="checkbox" id="room" ${S.room ? 'checked' : ''}><span><b>Bring it to my room</b><small>Mess staff come up to your floor · pilot</small></span><b>+₹10</b></label></div>` : ''}
+      ${S.delivery === 'run' && !lunchOnly ? `<div class="runpick"><small>Pick a run</small><div>${runList().map(t => `<button class="rchip ${t === S.runAt ? 'on' : ''}" data-run="${t}">${fmtT(t)}</button>`).join('') || '<span class="mute">No runs left tonight</span>'}</div></div>` : ''}
       ${opt('counter', 'Pick up at the mess counter', 'Ready when the rider drops it at the mess', 'Self pickup', 'FREE', lunchOnly)}
       ${opt('lunch', 'Lunch tomorrow', 'Collect at the mess lunch counter · order by 10 AM', 'Next day', 'FREE', nightOnly)}
       ${opt('direct', 'Normal delivery', directDisabled ? (hasMess ? 'Not for night mess items' : 'Not for rescue orders') : 'Straight to the hostel gate, normal Swiggy price', '35–50 mins', directDisabled ? '' : '+' + rupees(directTotal - b.total), directDisabled)}
@@ -278,7 +283,7 @@ function cart() {
       <div class="bill">${rows}<div class="row total"><span>To pay</span><span>${rupees(total)}</span></div></div></div>
     ${S.pay === 'messbill' && S.delivery !== 'direct' ? (() => { const mm = messMonth(); return `<div class="mbill">${icn('ic-mess-bill', 34)}<span>${mm.n ? `This month's mess bill already has <b>${rupees(mm.sum)}</b> from ${mm.n} Swiggy order${mm.n > 1 ? 's' : ''}.` : 'Nothing from Swiggy on this month\'s mess bill yet.'} This order adds <b>${rupees(total)}</b>.</span></div>`; })() : ''}
     <p class="policy"><b>Cancellation policy:</b> If you can't collect your order, send it to the rescue shelf from the order page. Another student can buy it and you get part of the money back as credit.</p>
-    <p class="policy">${S.mode === 'live' ? 'Live mode: prices come from your Swiggy account. No real order is placed.' : 'Prototype: no real order is placed.'}</p>
+    <p class="policy">${S.mode === 'live' ? 'Live mode: prices come from your Swiggy account. No real order is placed.' : 'Student initiative demo: no real order is placed.'}</p>
   </section>${foot()}</main>
   ${payBar(total, S.delivery === 'lunch' ? 'Pre-order for tomorrow' : '')}`;
 }
@@ -293,7 +298,7 @@ const RUN_STEPS = d => [
   ['Sealed at the kitchen', 'The restaurant packs and seals your bag', 'ic-sealed-bag'],
   ['Reached the night mess', 'One rider drops all campus orders at the mess', 'ic-rider-to-mess'],
   [`On the ${d.nightMess.nextRun} run`, `Mess staff are bringing it to ${d.campus.hostel}`, 'ic-staff-to-hostel'],
-  ['Delivered', S.room ? `At your room in ${d.campus.hostel}` : `At ${d.campus.hostel}`, 'ic-home-dish']];
+  ['Delivered', `At ${d.campus.hostel}`, 'ic-home-dish']];
 const STEPS = {
   run: RUN_STEPS,
   counter: d => [['Order placed', 'Night mess has your order'], ['Sealed at the kitchen', 'Packed and sealed'], ['Ready at the counter', 'Show your order number at the night mess counter'], ['Collected', 'Enjoy!']],
@@ -305,7 +310,7 @@ async function placeOrder() {
   const d = S.data, im = S.cart[0].kind === 'im';
   const kind = im ? 'im' : S.delivery;
   const imSum = S.cart.reduce((s, l) => s + l.price * l.qty, 0);
-  const total = im ? imSum + (imSum < 99 ? 25 : 0) : S.delivery === 'direct' ? directCartTotal(S.cart.filter(l => l.kind === 'swiggy'), dish) : campusBill(S.cart).total + (S.delivery === 'run' && S.room ? 10 : 0);
+  const total = im ? imSum + (imSum < 99 ? 25 : 0) : S.delivery === 'direct' ? directCartTotal(S.cart.filter(l => l.kind === 'swiggy'), dish) : campusBill(S.cart).total;
   let liveNote = '';
   if (S.mode === 'live') {
     try {
@@ -314,8 +319,8 @@ async function placeOrder() {
     } catch (e) { liveNote = 'Could not reach the backend.'; }
   }
   const id = 'CC' + Math.random().toString(36).slice(2, 7).toUpperCase();
-  S.orders.unshift({ id, kind, lines: S.cart, total, pay: S.pay, at: Date.now(), stage: 0, steps: STEPS[kind](d), liveNote, hostel: d.campus.hostel, run: d.nightMess.nextRun });
-  S.cart = []; save();
+  S.orders.unshift({ id, kind, note: [...(S.notes || []), S.noteText].filter(Boolean).join(' · '), lines: S.cart, total, pay: S.pay, at: Date.now(), stage: 0, steps: STEPS[kind](d), liveNote, hostel: d.campus.hostel, run: d.nightMess.nextRun });
+  S.cart = []; S.notes = []; S.noteText = ''; save();
   const mess = S.pay === 'messbill';
   const ov = document.createElement('div'); ov.className = 'paying';
   ov.innerHTML = `<div class="ph-top"><b>${mess ? 'MESS BILL' : 'PAYMENT DETAILS'}</b><small>${cartCountOf(S.orders[0].lines)} item${cartCountOf(S.orders[0].lines) > 1 ? 's' : ''} · Total: ${rupees(total)}</small></div><div class="ring"></div><h2>Hold On!</h2><p>${mess ? 'Adding this order to your MealPe mess bill. It is settled with this month\'s bill.' : 'We are verifying your payment status.'}</p><p class="small"><b>Note:</b> Do not hit back button or close this screen until the ${mess ? 'order is confirmed' : 'transaction is complete'}</p>`;
@@ -335,7 +340,7 @@ function track(id) {
       ${o.kind === 'run' ? `<div class="eta-run">${icn('ic-staff-to-hostel', 40)}<span><b>${o.run} mess run → ${o.hostel}</b><br>Mess staff are bringing this with ${runCount - 1} other orders.</span></div>` : ''}</div>
     <div class="card"><div class="steps">${o.steps.map(([t, s, im], i) => `<div class="step ${i < o.stage ? 'done' : i === o.stage ? 'cur' : ''} ${im ? 'has-icn' : ''}">${im ? icn(im, 40, 'sicn') : ''}<b>${t}</b><small>${s}</small></div>`).join('')}</div></div>
     ${o.kind !== 'direct' ? `<div class="seal">${icn('ic-sealed-bag', 36)}<span>Sealed at the kitchen. If the seal is broken, report it and get a full refund.</span><button style="margin-left:auto;font-weight:800;color:var(--red)" id="report">Report</button></div>` : ''}
-    <div class="card" style="margin-top:12px">${o.lines.map(l => `<div class="line"><span class="nm">${l.qty} × ${esc(l.name)}</span><b>${rupees(l.price * l.qty)}</b></div>`).join('')}
+    <div class="card" style="margin-top:12px">${o.note ? `<div class="reqline">✎ ${esc(o.note)}</div>` : ''}${o.lines.map(l => `<div class="line"><span class="nm">${l.qty} × ${esc(l.name)}</span><b>${rupees(l.price * l.qty)}</b></div>`).join('')}
       <div class="bill"><div class="row total"><span>${o.pay === 'messbill' ? 'Added to mess bill' : 'Paid by UPI'}</span><span>${rupees(o.total)}</span></div></div></div>
     ${o.liveNote ? `<div class="banner info">${esc(o.liveNote)}</div>` : ''}
     ${o.kind === 'im' ? `<a class="combo" href="#/menu?tab=night" style="margin:12px 0 0">${icn('ic-staff-to-hostel', 46)}<span><b>Want a proper meal too?</b><small>Order now for the ${S.data.nightMess.nextRun} mess run. No delivery fee.</small></span><b class="cd-go">Menu ›</b></a>` : ''}
@@ -372,9 +377,9 @@ function rescue() {
 function vote() {
   const d = S.data; const total = d.vote.reduce((s, v) => s + v.votes + (S.voted === v.id ? 1 : 0), 0);
   return `${top({ title: "Vote next week's dish" })}<main class="screen"><section class="sec"><p style="color:var(--mute);margin-top:0">The top 2 join the campus menu on Monday. Swiggy sources them from kitchens near campus.</p>
-    ${d.vote.map(v => { const n = v.votes + (S.voted === v.id ? 1 : 0); return `<button class="opt ${S.voted === v.id ? 'on' : ''}" data-vote="${v.id}"><span class="radio"></span><span class="vimg">${ic(36, 34)}${photo(v.id)}</span><span style="flex:1"><b>${esc(v.name)}</b><div class="bar"><i style="width:${Math.round(n / total * 100)}%"></i></div></span><span class="right">${n}</span></button>`; }).join('')}
+    ${d.vote.map(v => { const n = v.votes + (S.voted === v.id ? 1 : 0); return `<button class="opt ${S.voted === v.id ? 'on' : ''}" data-vote="${v.id}" ${S.voted ? 'disabled' : ''}><span class="radio"></span><span class="vimg">${ic(36, 34)}${photo(v.id)}</span><span style="flex:1"><b>${esc(v.name)}</b>${S.voted ? `<div class="bar"><i style="width:${Math.round(n / total * 100)}%"></i></div>` : ''}</span>${S.voted ? `<span class="right">${Math.round(n / total * 100)}%</span>` : ''}</button>`; }).join('')}
     ${(S.suggested || []).map(v => `<div class="opt sugg"><span class="vimg">${icn('ic-home-dish', 34)}</span><span style="flex:1"><b>${esc(v)}</b><small>Your suggestion · goes on next week's ballot</small></span></div>`).join('')}
-    <p class="note">${S.voted ? 'Thanks! Your vote is in.' : 'One vote per student per week.'}</p>
+    <p class="note">${S.voted ? `Thanks! Your vote is in. ${total} votes so far.` : 'One vote per student per week. Results show after you vote.'}</p>
     <h3 style="margin-top:18px">Missing a dish from home?</h3><div class="suggest"><input id="sugg" maxlength="40" placeholder="e.g. Chhena poda, Appam, Litti chokha"><button id="sugbtn">Suggest</button></div></section>${foot()}</main>${cartBar()}${nav('')}`;
 }
 
@@ -385,10 +390,10 @@ function messView() { S.autoplay = false;
   const earning = messEarning(sw);
   const lunch = mine.filter(o => o.kind === 'lunch').reduce((s, o) => s + o.lines.reduce((a, l) => a + l.qty, 0), 0);
   const runs = [['11:30 PM', 'H13/17/18', 23], ['11:30 PM', 'H15/16', 14], ['12:00 AM', 'H11/12', 11], ['12:00 AM', 'H5–8', 9]];
-  return `${top({ title: 'Mess staff view' })}<main class="screen"><section class="sec"><div class="staffhead">${icn('ic-mess-staff', 64)}<div><b>What the mess team sees</b><small>Swiggy orders arrive at the mess. Staff deliver them on their normal runs and the mess earns 15% of the food value.</small></div></div><p class="policy" style="margin-top:0">Sample numbers, plus orders placed in this demo.</p>
+  return `${top({ title: 'Mess staff view' })}<main class="screen"><section class="sec"><div class="staffhead">${icn('ic-mess-staff', 64)}<div><b>What the mess team sees</b><small>Swiggy orders arrive here. Staff deliver them on normal runs; the mess earns 15%.</small></div></div><p class="policy" style="margin-top:0">Sample numbers, plus orders placed in this demo.</p>
     <label class="roomrow" style="margin:0 0 12px"><input type="checkbox" id="exam" ${S.exam ? 'checked' : ''}><span><b>Exam week mode</b><small>Runs continue till 4 AM; students see a banner</small></span></label>
-    <div class="kpis"><div class="kpi"><small>Swiggy items tonight</small><b>${86 + sw.reduce((s, l) => s + l.qty, 0)}</b></div><div class="kpi">${icn('ic-mess-earns', 34, 'kicn')}<small>Mess earns (15%)</small><b>${rupees(1680 + earning)}</b></div><div class="kpi"><small>Lunch pre-orders</small><b>${42 + lunch}</b></div><div class="kpi"><small>Rescued tonight</small><b>${d.rescue.length}</b></div></div>
-    <h3 style="margin-top:18px">Next runs</h3><table class="t"><tr><th>Run</th><th>Hostels</th><th>Orders</th></tr>${runs.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2] + (r[1].includes('17') ? mine.filter(o => o.kind === 'run').length : 0)}</td></tr>`).join('')}</table>
+    <div class="kpis"><div class="kpi"><small>Swiggy items tonight</small><b>${86 + sw.reduce((s, l) => s + l.qty, 0)}</b></div><div class="kpi">${icn('ic-mess-earns', 34, 'kicn')}<small>Mess earns (15%)</small><b>${rupees(1680 + earning)}</b></div><div class="kpi"><small>Avg Swiggy order</small><b>${rupees(Math.round((11904 + mine.reduce((s, o) => s + o.total, 0)) / (64 + mine.length)))}</b></div><div class="kpi"><small>Avg night mess order</small><b>₹115</b></div><div class="kpi"><small>Lunch pre-orders</small><b>${42 + lunch}</b></div><div class="kpi"><small>Rescued tonight</small><b>${d.rescue.length}</b></div></div>
+    <h3 style="margin-top:18px">Next runs</h3><table class="t"><tr><th>Run</th><th>Hostels</th><th>Orders</th></tr>${runs.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2] + (r[1] === clusterOf(S.hostel).replace(/\/H/g, '/') ? mine.filter(o => o.kind === 'run').length : 0)}</td></tr>`).join('')}</table>
     <h3 style="margin-top:18px">Swiggy rider arrivals</h3><table class="t"><tr><th>Kitchen</th><th>Items</th><th>ETA at mess</th></tr><tr><td>Pista House</td><td>24</td><td>11:12 PM</td></tr><tr><td>Maa Kitchen</td><td>31</td><td>11:18 PM</td></tr><tr><td>Gossip &amp; Bite</td><td>17</td><td>11:20 PM</td></tr></table>
     <p class="note">Billing: Swiggy items go on each student's MealPe tab and are reconciled with the monthly mess bill.</p></section>${foot()}</main>${nav('mess')}`;
 }
@@ -419,8 +424,12 @@ function sheet(kind) {
     const o = (k, t, sub, off) => `<button class="popt ${S.pay === k ? 'on' : ''}" data-pay="${k}" ${off ? 'disabled' : ''}>${k === 'messbill' ? icn('ic-mess-bill', 40) : ic(5, 36)}<span><b>${t}</b><small>${sub}</small></span></button>`;
     html = `<h3>Pay using</h3>${o('messbill', 'Mess bill · MealPe', im ? 'Not for Instamart orders' : direct ? 'Only for orders that come through the mess' : 'Added to your MealPe tab, settled with this month\'s mess bill', im || direct)}${o('upi', 'UPI', 'GPay, PhonePe, Paytm')}`;
   }
+  if (kind === 'hostel') {
+    html = `<h3>Your hostel</h3><p style="color:var(--ink2);margin:0 0 10px">Mess runs go cluster by cluster. Yours comes with the ${clusterOf(S.hostel)} run.</p><div class="hgrid">${HOSTELS.map(h => `<button class="${h === S.hostel ? 'on' : ''}" data-hostel="${h}">${h}</button>`).join('')}</div>`;
+  }
   if (kind === 'note') {
-    html = `<h3>Cooking requests</h3><p style="color:var(--ink2);margin:0 0 10px">Sent to the kitchen with your order.</p><div class="fchips" style="padding:0;flex-wrap:wrap">${['Less spicy', 'No onion or garlic', 'Extra chutney', 'Jain'].map(t => `<button class="fchip ${(S.notes || []).includes(t) ? 'on' : ''}" data-note="${t}">${t}</button>`).join('')}</div>`;
+    html = `<h3>Cooking requests</h3><p style="color:var(--ink2);margin:0 0 10px">Sent to the kitchen with your order.</p><div class="fchips" style="padding:0;flex-wrap:wrap">${['Less spicy', 'No onion or garlic', 'Extra chutney', 'Jain'].map(t => `<button class="fchip ${(S.notes || []).includes(t) ? 'on' : ''}" data-note="${t}">${t}</button>`).join('')}</div>
+      <textarea id="notetext" maxlength="140" rows="3" placeholder="Anything else? e.g. pack the raita separately">${esc(S.noteText || '')}</textarea><button class="cta" data-notesave style="margin-top:10px">Save request</button>`;
   }
   if (kind === 'mcp') {
     const rows = [['Find dishes near campus', 'food.search_menu'], ['Your hostel address', 'food.get_addresses'], ['Real bill to compare', 'food.update_food_cart → get_food_cart → flush_food_cart'], ['Starving-now snacks', 'instamart.search_products'], ['Bulk order per mess run', 'food.place_food_order (pilot)'], ['Live tracking', 'food.track_food_order (pilot)']];
@@ -439,6 +448,8 @@ function sheet(kind) {
   document.body.appendChild(bg);
   bg.querySelectorAll('[data-pay]').forEach(b => b.onclick = () => { if (b.disabled) return; S.pay = b.dataset.pay; save(); bg.remove(); render(); });
   bg.querySelectorAll('[data-note]').forEach(b => b.onclick = () => { const t = b.dataset.note; S.notes = (S.notes || []).includes(t) ? S.notes.filter(x => x !== t) : [...(S.notes || []), t]; b.classList.toggle('on'); });
+  const ns = bg.querySelector('[data-notesave]'); if (ns) ns.onclick = () => { S.noteText = bg.querySelector('#notetext').value.trim(); save(); bg.remove(); render(); };
+  bg.querySelectorAll('[data-hostel]').forEach(b => b.onclick = () => { S.hostel = b.dataset.hostel; save(); bg.remove(); render(); toast('Delivering to ' + S.hostel); });
   const cb = bg.querySelector('#showmcp'); if (cb) cb.onchange = () => { S.showMcp = cb.checked; save(); bg.remove(); render(); };
   const calls = bg.querySelector('#calls');
   if (calls) fetch('/api/mcp-log').then(r => r.json()).then(l => { calls.innerHTML = l.slice(-30).reverse().map(c => `<div><span class="${c.ok ? 'ok' : 'bad'}">${c.ok ? '✓' : '✗'}</span> ${c.server}.${c.tool} <span style="opacity:.6">${c.ms} ms</span></div>`).join('') || 'No calls yet.'; }).catch(() => calls.textContent = 'Could not load.');
@@ -463,7 +474,7 @@ function render() {
   $app.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { const k = b.dataset.f; if (k === 'veg') { S.vegOnly = !S.vegOnly; if (S.vegOnly) S.f.non = false; save(); } else { S.f[k] = !S.f[k]; if (k === 'non' && S.f.non) { S.vegOnly = false; save(); } } render(); });
   $app.querySelectorAll('[data-veg]').forEach(b => b.onclick = () => { S.vegOnly = !S.vegOnly; save(); render(); toast(S.vegOnly ? 'Showing veg dishes only' : 'Showing all dishes'); });
   $app.querySelectorAll('[data-run]').forEach(b => b.onclick = () => { S.runAt = +b.dataset.run; save(); render(); });
-  const room = document.getElementById('room'); if (room) room.onchange = () => { S.room = room.checked; save(); render(); };
+  $app.querySelectorAll('[data-sort]').forEach(b => b.onclick = () => { S.sortAsc = !S.sortAsc; save(); render(); });
   const ex = document.getElementById('exam'); if (ex) ex.onchange = () => { S.exam = ex.checked; save(); render(); };
   const sb = document.getElementById('sugbtn'); if (sb) sb.onclick = () => { const v = document.getElementById('sugg').value.trim(); if (v.length < 3) return toast('Type a dish name'); S.suggested = [...(S.suggested || []), v].slice(-5); save(); render(); toast('Sent to the mess committee'); };
   $app.querySelectorAll('[data-bill]').forEach(b => b.onclick = () => { S.billOpen = !S.billOpen; render(); });
